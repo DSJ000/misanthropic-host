@@ -1,0 +1,21 @@
+[Unit]
+Description=Misanthropic VPS tarpit
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/misanthropic
+Environment=NODE_ENV=production
+Environment=PORT=4100
+Environment=MODE=tarpit
+Environment=LOG=1
+Environment=DRIP=1
+Environment=TARPIT_SECRET=change-me
+Environment=PROXY_SECRET=change-me
+ExecStart=/usr/bin/node vps/server.js
+Restart=on-failure
+RestartSec=3
+User=www-data
+
+[Install]
+WantedBy=multi-user.target

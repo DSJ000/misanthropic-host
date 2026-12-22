@@ -1,0 +1,65 @@
+Misanthropic hosted tarpit: preconfigured to the "full nastiest" settings
+
+Upload / run
+1. Create a server on the host and deploy this repository (GitHub or ZIP).
+2. Runtime: Node.js 22 or newer.
+3. Start command: npm start   (runs node vps/server.js)
+4. The server listens on 0.0.0.0 and uses PORT, or SERVER_PORT if PORT is not set
+   (4100 if neither is set).
+
+Check https://YOUR-HOST-ADDRESS/healthz
+It should return: ok
+
+Active tarpit settings (defaults, no environment needed)
+- MODE=tarpit
+- Proof of work: 20 bits, challenge lifetime 600000 ms (10 min)
+- Escalation: after 5 served pages from one IP, +1 bit per step, up to 26 bits
+- Maze links per page: 100-120
+- Paragraphs per page: 10-12
+- Words per paragraph: 120-160
+- Noise ratio: 1.0
+- Junk sink size: 1048576 bytes (1 MiB)
+- Fake sitemap: 50000 URLs
+- Hidden poison text: on
+- Drip feed: on, 10000-65000 ms per response (the slower default; the
+  benchmark run used 3-8 s only to finish quickly)
+- AUTO_UPDATE: on (refreshes Anthropic's published crawler list)
+
+Environment overrides (optional)
+| Variable             | Default      | Meaning                                   |
+|----------------------|--------------|-------------------------------------------|
+| PORT / SERVER_PORT   | 4100         | Listen port                               |
+| HOST                 | 0.0.0.0      | Listen address                            |
+| MODE                 | tarpit       | tarpit or deny                            |
+| LOG                  | 1            | Log crawler hits                          |
+| DRIP                 | 1            | 0 turns drip feed off                     |
+| DRIP_MIN_MS          | 10000        | Shortest drip duration                    |
+| DRIP_MAX_MS          | 65000        | Longest drip duration                     |
+| AUTO_UPDATE          | 1            | Refresh the published crawler list        |
+| USER_AGENTS          | 1            | Match Claude crawler user agents          |
+| POW_BITS             | 20           | Base proof-of-work difficulty             |
+| POW_TTL_MS           | 600000       | Challenge lifetime                        |
+| POW_ESCALATE_AFTER   | 5            | Pages before difficulty rises             |
+| POW_ESCALATE_STEP_BITS | 1          | Bits added per escalation step            |
+| POW_ESCALATE_MAX_BITS | 26          | Difficulty cap                            |
+| MAZE_MIN_LINKS       | 100          | Minimum links per page                    |
+| MAZE_MAX_LINKS       | 120          | Maximum links per page                    |
+| MAZE_PARAGRAPHS      | 10,12        | Paragraph count range                     |
+| MAZE_WORDS           | 120,160      | Words per paragraph range                 |
+| MAZE_NOISE_RATIO     | 1.0          | Hidden noise relative to text size        |
+| MAZE_JUNK_BYTES      | 1048576      | Junk sink size                            |
+| MAZE_SITEMAP_URLS    | 50000        | Fake sitemap URL count                    |
+| MAZE_POISON          | 1            | Hidden poison text                        |
+| TARPIT_SECRET        | random       | HMAC secret for challenges; random per    |
+|                      |              | process if unset                          |
+| PROXY_SECRET         | empty        | If set, require X-Misanthropic-Proxy      |
+
+The server prints its active tarpit settings on startup.
+
+If you set PROXY_SECRET, a site's Cloudflare Worker must send the same value
+in the X-Misanthropic-Proxy header. The example Worker is vps/cloudflare-worker.js.
+Set that Worker's TARPIT_ORIGIN to this host's public HTTPS address.
+
+Leave PROXY_SECRET unset if you want the host reachable without that header.
+
+More detail: vps/README.md

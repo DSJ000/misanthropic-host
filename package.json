@@ -1,0 +1,45 @@
+{
+  "name": "misanthropic",
+  "version": "0.2.0",
+  "description": "Unofficial middleware to deny or tarpit Anthropic crawler requests on Node.js and Express websites. Not affiliated with Anthropic, PBC.",
+  "author": "DSJ000",
+  "license": "SEE LICENSE IN LICENSE",
+  "main": "index.js",
+  "types": "index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "default": "./index.js"
+    }
+  },
+  "files": [
+    "index.js",
+    "index.d.ts",
+    "lib/",
+    "robots.txt",
+    "LICENSE",
+    "NOTICE",
+    "TRADEMARKS.md"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node vps/server.js",
+    "start:vps": "node vps/server.js"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "express": "^5.3.0",
+    "typescript": "^7.1.2"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/DSJ000/misanthropic.git"
+  },
+  "homepage": "https://github.com/DSJ000/misanthropic#readme",
+  "bugs": {
+    "url": "https://github.com/DSJ000/misanthropic/issues"
+  },
+  "private": true
+}

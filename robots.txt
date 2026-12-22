@@ -1,0 +1,6 @@
+# Misanthropic™ — unofficial. Not affiliated with Anthropic, PBC.
+# ClaudeBot, Claude-User, and Claude-SearchBot are trademarks of Anthropic, PBC.
+User-agent: ClaudeBot
+User-agent: Claude-User
+User-agent: Claude-SearchBot
+Disallow: /
