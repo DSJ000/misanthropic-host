@@ -155,26 +155,7 @@ module.exports = function misanthropic(options = {}) {
   if (autoUpdate) void refresh();
 
   // Tarpit runtime state (only allocated in tarpit mode).
-  const stats = cfg
-    ? {
-        since: Date.now(),
-        gate: 0,
-        maze: 0,
-        junk: 0,
-        powOk: 0,
-        powFail: 0,
-        passed: 0,
-        robots: 0,
-        bytesGate: 0,
-        bytesMaze: 0,
-        bytesJunk: 0,
-        sitemap: 0,
-        bytesSitemap: 0,
-        pagesWasted: 0,
-        timeWastedMs: 0,
-        agents: {},
-      }
-    : null;
+  const stats = cfg ? seedStats(options.statsSeed) : null;
   const served = new Map();
 
   /**
@@ -342,7 +323,7 @@ module.exports = function misanthropic(options = {}) {
     })();
   }
 
-  return function denyCrawlers(req, res, next) {
+  function denyCrawlers(req, res, next) {
     if (autoUpdate && Date.now() >= nextUpdate) void refresh();
 
     const rawUrl = req.originalUrl ?? req.url ?? "/";
@@ -378,7 +359,7 @@ module.exports = function misanthropic(options = {}) {
       return next();
     }
 
-    if (cfg && isRead && pathname === "/_misanthropic/stats") {
+    if (cfg && isRead && pathname === "/_misanthropic/stats" && options.statsPublic !== false) {
       const body = JSON.stringify({ ...stats, timeWastedMs: Math.round(stats.timeWastedMs) });
       res.writeHead(200, {
         "Content-Type": "application/json; charset=utf-8",
@@ -516,5 +497,73 @@ module.exports = function misanthropic(options = {}) {
       "Cache-Control": "private, no-store",
       "X-Misanthropic-Stage": "maze",
     }, page);
+  }
+
+  denyCrawlers.getStats = function getStats() {
+    if (!stats) return null;
+    return {
+      ...stats,
+      timeWastedMs: stats.timeWastedMs,
+      agents: { ...stats.agents },
+    };
   };
-};
+
+  return denyCrawlers;
+}
+
+const STAT_COUNTERS = [
+  "gate",
+  "maze",
+  "junk",
+  "powOk",
+  "powFail",
+  "passed",
+  "robots",
+  "bytesGate",
+  "bytesMaze",
+  "bytesJunk",
+  "sitemap",
+  "bytesSitemap",
+  "pagesWasted",
+  "timeWastedMs",
+];
+
+function emptyStats() {
+  return {
+    since: Date.now(),
+    gate: 0,
+    maze: 0,
+    junk: 0,
+    powOk: 0,
+    powFail: 0,
+    passed: 0,
+    robots: 0,
+    bytesGate: 0,
+    bytesMaze: 0,
+    bytesJunk: 0,
+    sitemap: 0,
+    bytesSitemap: 0,
+    pagesWasted: 0,
+    timeWastedMs: 0,
+    agents: {},
+  };
+}
+
+function seedStats(seed) {
+  const stats = emptyStats();
+  if (!seed || typeof seed !== "object") return stats;
+  if (Number.isFinite(seed.since) && seed.since > 0) stats.since = seed.since;
+  for (const key of STAT_COUNTERS) {
+    const value = Number(seed[key]);
+    if (Number.isFinite(value) && value >= 0) stats[key] = value;
+  }
+  if (seed.agents && typeof seed.agents === "object") {
+    for (const [ua, count] of Object.entries(seed.agents)) {
+      if (Object.keys(stats.agents).length >= 64) break;
+      const n = Number(count);
+      if (!ua || !Number.isFinite(n) || n < 0) continue;
+      stats.agents[String(ua).slice(0, 120)] = n;
+    }
+  }
+  return stats;
+}

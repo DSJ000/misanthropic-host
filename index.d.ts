@@ -84,6 +84,13 @@ declare namespace misanthropic {
     /** Expose GET /_misanthropic/stats in tarpit mode. Default: true. */
     stats?: boolean;
     /**
+     * When false, GET /_misanthropic/stats is not served by the middleware.
+     * Default: true. Hosts that put stats behind a login can set this false.
+     */
+    statsPublic?: boolean;
+    /** Restore previously persisted tarpit counters. Used by the hosted server. */
+    statsSeed?: Record<string, unknown>;
+    /**
      * Log every identified Claude/Anthropic crawler hit, including pages wasted
      * and time wasted. Default: false. Pass true or an options object to enable.
      */

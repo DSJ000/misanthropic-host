@@ -26,7 +26,8 @@
   },
   "scripts": {
     "start": "node vps/server.js",
-    "start:vps": "node vps/server.js"
+    "start:vps": "node vps/server.js",
+    "test": "node --test"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",

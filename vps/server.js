@@ -11,8 +11,13 @@
 "use strict";
 
 const http = require("node:http");
+const path = require("node:path");
 const { isIP } = require("node:net");
 const misanthropic = require("..");
+const { ensureDir, loadOrCreateSecret } = require("./store");
+const { createAuthStore } = require("./auth");
+const { createStatsStore } = require("./stats-store");
+const { isPortalPath, handlePortal } = require("./portal");
 
 function firstHeader(value) {
   if (!value) return "";
@@ -133,6 +138,9 @@ function readConfig(overrides = {}) {
     tarpitSecret: overrides.tarpitSecret ?? process.env.TARPIT_SECRET,
     userAgents: overrides.userAgents ?? envFlag("USER_AGENTS", true),
     tarpit: overrides.tarpit ?? readTarpitOptions(),
+    dataDir: path.resolve(overrides.dataDir ?? envValue("DATA_DIR") ?? "./data"),
+    sessionSecret: overrides.sessionSecret ?? envValue("SESSION_SECRET") ?? "",
+    signupCode: overrides.signupCode ?? envValue("SIGNUP_CODE") ?? "",
   };
 }
 
@@ -146,12 +154,23 @@ function applyProxyHeaders(req) {
 
 function createVpsServer(overrides = {}) {
   const cfg = readConfig(overrides);
-  const protect = misanthropic({
+  ensureDir(cfg.dataDir);
+  if (!cfg.sessionSecret) {
+    cfg.sessionSecret = loadOrCreateSecret(path.join(cfg.dataDir, "session.secret"));
+  }
+
+  const auth = createAuthStore(cfg.dataDir, { signupCode: cfg.signupCode, sessionSecret: cfg.sessionSecret });
+  let protect;
+  const statsStore = createStatsStore(cfg.dataDir, () => (protect && protect.getStats ? protect.getStats() : null));
+
+  protect = misanthropic({
     mode: cfg.mode,
     log: cfg.log,
     autoUpdate: cfg.autoUpdate,
     userAgents: cfg.userAgents,
     drip: cfg.drip ? cfg.tarpit.drip : false,
+    statsPublic: false,
+    statsSeed: statsStore.seed,
     pow: {
       ...cfg.tarpit.pow,
       ...(cfg.tarpitSecret ? { secret: cfg.tarpitSecret } : {}),
@@ -159,17 +178,37 @@ function createVpsServer(overrides = {}) {
     maze: cfg.tarpit.maze,
   });
 
+  statsStore.start();
+
   const server = http.createServer((req, res) => {
     const url = req.url ?? "/";
-    const path = url.split("?")[0];
+    const pathname = url.split("?")[0];
 
-    if ((req.method === "GET" || req.method === "HEAD") && path === "/healthz") {
+    if ((req.method === "GET" || req.method === "HEAD") && pathname === "/healthz") {
       res.writeHead(200, {
         "Content-Type": "text/plain; charset=utf-8",
         "Cache-Control": "no-store",
         "Content-Length": "2",
       });
       return res.end(req.method === "HEAD" ? undefined : "ok");
+    }
+
+    // Portal and login stay reachable for people even when PROXY_SECRET is set.
+    // Crawler requests still go through the tarpit first, including on these paths.
+    if (isPortalPath(pathname)) {
+      applyProxyHeaders(req);
+      protect(req, res, () => {
+        Promise.resolve(handlePortal(req, res, { auth, statsStore })).catch(() => {
+          if (!res.headersSent) {
+            res.writeHead(500, {
+              "Content-Type": "text/plain; charset=utf-8",
+              "Cache-Control": "no-store",
+            });
+          }
+          res.end(req.method === "HEAD" ? undefined : "error");
+        });
+      });
+      return;
     }
 
     if (cfg.secret && req.headers["x-misanthropic-proxy"] !== cfg.secret) {
@@ -194,7 +233,13 @@ function createVpsServer(overrides = {}) {
     });
   });
 
+  server.on("close", () => {
+    statsStore.stop();
+  });
+
   server.misanthropic = cfg;
+  server.auth = auth;
+  server.statsStore = statsStore;
   return server;
 }
 
@@ -214,7 +259,13 @@ function start(overrides = {}) {
         " junk=" + t.maze.junk.bytes + "B sitemap=" + t.maze.sitemap.urls + " poison=" + t.maze.poison +
         " drip=" + dripText + " autoUpdate=" + server.misanthropic.autoUpdate,
     );
+    console.log("Portal: /login  /signup  /portal    data directory: " + server.misanthropic.dataDir);
   });
+  const shutdown = () => {
+    server.close(() => process.exit(0));
+  };
+  process.on("SIGTERM", shutdown);
+  process.on("SIGINT", shutdown);
   return server;
 }
 
