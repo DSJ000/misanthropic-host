@@ -59,21 +59,19 @@ Change the secrets and paths before enabling it.
 | `USER_AGENTS` | `1` | Match Claude crawler user agents |
 | `TARPIT_SECRET` | random | HMAC secret for challenges; set it on a VPS |
 | `PROXY_SECRET` | empty | If set, require `X-Misanthropic-Proxy` on tarpit paths |
-| `DATA_DIR` | `./data` | Accounts, sessions, and persisted statistics |
-| `SESSION_SECRET` | generated | HMAC key for session cookies |
-| `SIGNUP_CODE` | empty | If set, sign-up requires this code |
+| `DATA_DIR` | `./data` | Persisted statistics |
 
 This copy defaults to the "full nastiest" tarpit settings. The active
 values and the optional overrides (`POW_*`, `MAZE_*`, `DRIP_*`) are listed in
 [`../HOSTING.txt`](../HOSTING.txt).
 
-`GET /healthz` stays open for process checks. People can open `/login`,
-`/signup`, and `/portal` without the proxy header. Other paths still need the
+`GET /healthz` stays open for process checks. Anyone can open `/portal`
+without the proxy header. Other paths still need the
 proxy secret when `PROXY_SECRET` is set. Crawler requests, including crawler
 hits on portal paths, still receive the tarpit.
 
-Logged-in people see global statistics at `/portal`. Accounts, sessions, and
-stats are written under `DATA_DIR` and survive restarts.
+Anyone can see global statistics at `/portal`, with no signup or login.
+Stats are written under `DATA_DIR` and survive restarts.
 
 The server trusts `X-Forwarded-Host`, `X-Forwarded-Proto`, `X-Forwarded-For`,
 and `CF-Connecting-IP` so maze links and the fake sitemap stay on the original
@@ -104,4 +102,4 @@ This VPS generates the tarpit pages.
 - It does not serve the other website's real pages
 - It does not change the visitor URL
 - Direct browser visits that are not identified as crawlers get `404`, except
-  for `/healthz` and the login/portal routes
+  for `/healthz` and the portal routes

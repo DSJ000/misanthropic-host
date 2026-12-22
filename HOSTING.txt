@@ -7,13 +7,13 @@ Upload / run
 4. The server listens on 0.0.0.0 and uses PORT, or SERVER_PORT if PORT is not set
    (4100 if neither is set).
 5. Writable disk is required for DATA_DIR (default ./data). Keep that directory
-   across restarts so accounts, sessions, and statistics survive.
+   across restarts so statistics survive.
 
 Check https://YOUR-HOST-ADDRESS/healthz
 It should return: ok
 
-People open https://YOUR-HOST-ADDRESS/signup to create an account, then
-https://YOUR-HOST-ADDRESS/portal to view global tarpit statistics.
+Anyone can open https://YOUR-HOST-ADDRESS/portal to view global tarpit
+statistics. There is no signup and no login.
 
 Active tarpit settings (defaults, no environment needed)
 - MODE=tarpit
@@ -34,24 +34,23 @@ Routes
 | Path                    | Who                         | Result                                      |
 |-------------------------|-----------------------------|---------------------------------------------|
 | GET /healthz            | anyone                      | ok                                          |
-| GET /login, /signup     | people                      | account forms                               |
-| POST /login, /signup    | people                      | create a session cookie                     |
-| POST /logout            | logged-in people            | clear the session                           |
-| GET /portal             | logged-in people            | global statistics dashboard                 |
-| GET /portal/stats.json  | logged-in people            | same statistics as JSON                     |
-| GET /_misanthropic/stats| logged-in people            | JSON statistics (login required on this host)|
+| GET /login, /signup,    | people                      | redirect to /portal                         |
+|     /logout             |                             |                                             |
+| GET /portal             | anyone                      | public global statistics dashboard          |
+| GET /portal/stats.json  | anyone                      | same statistics as JSON                     |
+| GET /_misanthropic/stats| anyone                      | JSON statistics                             |
 | any other path          | identified crawlers         | tarpit (gate, maze, junk, sitemap)          |
 | any other path          | people                      | 404                                         |
 
 Crawler requests still receive the tarpit, including when a crawler asks for
-/login, /signup, /portal, or /_misanthropic/stats. /healthz stays open.
+/portal, /portal/stats.json, or /_misanthropic/stats. /healthz stays open.
 
 PROXY_SECRET and the portal
 When PROXY_SECRET is set, ordinary tarpit paths still require the
-X-Misanthropic-Proxy header. Portal and login routes do not: people reach this
+X-Misanthropic-Proxy header. Portal routes do not: people reach this
 host directly, while participating sites send crawler traffic through the
 Worker. A crawler that hits a portal path is still tarpitted and never sees
-the login form or dashboard.
+the dashboard.
 
 Environment overrides (optional)
 | Variable             | Default      | Meaning                                   |
@@ -82,11 +81,7 @@ Environment overrides (optional)
 |                      |              | process if unset                          |
 | PROXY_SECRET         | empty        | If set, require X-Misanthropic-Proxy on   |
 |                      |              | tarpit paths                              |
-| DATA_DIR             | ./data       | Accounts, sessions, stats, and the        |
-|                      |              | generated session secret                  |
-| SESSION_SECRET       | generated    | HMAC key for session cookies. If unset,   |
-|                      |              | a random value is stored in DATA_DIR      |
-| SIGNUP_CODE          | empty        | If set, sign-up requires this code        |
+| DATA_DIR             | ./data       | Persisted statistics                      |
 
 The server prints its active tarpit settings on startup.
 
@@ -97,15 +92,10 @@ Set that Worker's TARPIT_ORIGIN to this host's public HTTPS address.
 Leave PROXY_SECRET unset if you want the host reachable without that header.
 
 Persistence
-DATA_DIR holds users.json, sessions.json, limits.json, stats.json, and
-session.secret when SESSION_SECRET is unset. Writes go to a temporary file and
+DATA_DIR holds stats.json. Writes go to a temporary file and
 are renamed into place. Hourly rollups are kept for 45 days and daily rollups
 for 800 days. Totals keep accumulating across restarts. Disk use stays far
 below 10 GB; the process also prunes hourly history if the data directory
 grows past 512 MiB.
-
-Passwords are stored only as salted scrypt hashes. Session cookies are
-HttpOnly, SameSite=Lax, and Secure when the request is HTTPS. Failed logins
-are rate-limited per username and per IP.
 
 More detail: vps/README.md

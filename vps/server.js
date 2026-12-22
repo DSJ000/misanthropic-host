@@ -259,7 +259,7 @@ function start(overrides = {}) {
         " junk=" + t.maze.junk.bytes + "B sitemap=" + t.maze.sitemap.urls + " poison=" + t.maze.poison +
         " drip=" + dripText + " autoUpdate=" + server.misanthropic.autoUpdate,
     );
-    console.log("Portal: /login  /signup  /portal    data directory: " + server.misanthropic.dataDir);
+    console.log("Portal: /portal (public)    data directory: " + server.misanthropic.dataDir);
   });
   const shutdown = () => {
     server.close(() => process.exit(0));

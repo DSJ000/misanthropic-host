@@ -110,9 +110,7 @@ function redirect(res, location, extraHeaders = {}) {
 }
 
 function layout({ title, body, session }) {
-  const nav = session
-    ? `<nav><a href="/portal">Stats</a><form method="post" action="/logout"><input type="hidden" name="csrf" value="${esc(session.csrf)}"><button type="submit">Log out</button></form></nav>`
-    : `<nav><a href="/login">Log in</a><a href="/signup">Sign up</a></nav>`;
+  const nav = `<nav><a href="/portal">Stats</a><a href="/portal/stats.json">JSON</a></nav>`;
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -212,7 +210,7 @@ function barChart(rows, key) {
     .join("")}</div>`;
 }
 
-function dashboardPage(session, snap, hours, days) {
+function dashboardPage(snap, hours, days) {
   const t = snap.totals;
   const d = snap.derived;
   const metrics = [
@@ -251,7 +249,7 @@ function dashboardPage(session, snap, hours, days) {
   const since = t.since ? new Date(t.since).toISOString().replace("T", " ").replace(/\.\d+Z$/, " UTC") : "unknown";
   const body = `
     <h1>Global tarpit statistics</h1>
-    <p class="lead">Signed in as ${esc(session.username)}. Totals cover every crawler request this host has handled since ${esc(since)}.</p>
+    <p class="lead">Public statistics. Totals cover every crawler request this host has handled since ${esc(since)}.</p>
     <div class="grid">
       ${metrics.map(([label, value]) => `<div class="metric"><span>${esc(label)}</span><strong>${esc(value)}</strong></div>`).join("")}
     </div>
@@ -296,7 +294,7 @@ function dashboardPage(session, snap, hours, days) {
       </div>
     </div>
     <p class="muted">Passed-through non-crawler requests: ${esc(formatInt(t.passed))}. JSON: <a href="/portal/stats.json">/portal/stats.json</a>.</p>`;
-  return layout({ title: "Global tarpit statistics", body, session });
+  return layout({ title: "Global tarpit statistics", body });
 }
 
 function statsPayload(statsStore) {
@@ -315,84 +313,9 @@ async function handlePortal(req, res, { auth, statsStore }) {
   const url = req.url ?? "/";
   const pathname = url.split("?")[0];
   const method = req.method || "GET";
-  const session = auth.getSession(req);
-  const secure = isHttps(req);
-
-  const setSessionCookie = (sessionId) => ({
-    "Set-Cookie": auth.cookieHeader(auth.COOKIE, sessionId, {
-      maxAgeSec: auth.SESSION_TTL_MS / 1000,
-      secure,
-    }),
-  });
-  const clearSessionCookie = () => ({
-    "Set-Cookie": auth.cookieHeader(auth.COOKIE, "", { secure, clear: true }),
-  });
-
-  if (pathname === "/logout") {
-    if (method !== "POST") return redirect(res, session ? "/portal" : "/login");
-    let form = {};
-    try {
-      form = parseForm(await readBody(req));
-    } catch (err) {
-      return send(res, err.status || 400, { "Content-Type": "text/plain; charset=utf-8" }, "bad request", method);
-    }
-    if (session && !auth.csrfOk(session, form.csrf)) {
-      return send(res, 403, { "Content-Type": "text/plain; charset=utf-8" }, "forbidden", method);
-    }
-    auth.destroySession(req);
-    return redirect(res, "/login", clearSessionCookie());
-  }
-
-  if (pathname === "/login" || pathname === "/signup") {
-    if (session && (method === "GET" || method === "HEAD")) return redirect(res, "/portal");
-    if (method === "GET" || method === "HEAD") {
-      const html = formPage({
-        title: pathname === "/signup" ? "Sign up" : "Log in",
-        action: pathname,
-        session,
-        signupCodeRequired: auth.signupCodeRequired,
-        mode: pathname === "/signup" ? "signup" : "login",
-      });
-      return send(res, 200, { "Content-Type": "text/html; charset=utf-8" }, html, method);
-    }
-    if (method !== "POST") {
-      return send(res, 405, { "Content-Type": "text/plain; charset=utf-8", Allow: "GET, HEAD, POST" }, "method not allowed", method);
-    }
-    let form = {};
-    try {
-      form = parseForm(await readBody(req));
-    } catch (err) {
-      return send(res, err.status || 400, { "Content-Type": "text/plain; charset=utf-8" }, "bad request", method);
-    }
-    const ip = clientIp(req);
-    const result =
-      pathname === "/signup"
-        ? await auth.signup({
-            username: form.username,
-            password: form.password,
-            confirm: form.confirm,
-            code: form.code,
-            ip,
-          })
-        : await auth.login({ username: form.username, password: form.password, ip });
-    if (!result.ok) {
-      const html = formPage({
-        title: pathname === "/signup" ? "Sign up" : "Log in",
-        action: pathname,
-        error: result.error,
-        signupCodeRequired: auth.signupCodeRequired,
-        mode: pathname === "/signup" ? "signup" : "login",
-      });
-      return send(res, 400, { "Content-Type": "text/html; charset=utf-8" }, html, method);
-    }
-    return redirect(res, "/portal", setSessionCookie(result.session.cookie));
-  }
-
-  if (!session) {
-    if (pathname === "/portal/stats.json" || pathname === "/_misanthropic/stats") {
-      return send(res, 401, { "Content-Type": "application/json; charset=utf-8" }, JSON.stringify({ error: "login required" }), method);
-    }
-    return redirect(res, "/login");
+  // The statistics are public: no sign-up or login is needed.
+  if (pathname === "/login" || pathname === "/signup" || pathname === "/logout") {
+    return redirect(res, "/portal");
   }
 
   if (pathname === "/portal/stats.json" || pathname === "/_misanthropic/stats") {
@@ -413,7 +336,7 @@ async function handlePortal(req, res, { auth, statsStore }) {
       return send(res, 405, { "Content-Type": "text/plain; charset=utf-8", Allow: "GET, HEAD" }, "method not allowed", method);
     }
     statsStore.flush();
-    const html = dashboardPage(session, statsStore.snapshot(), statsStore.recentHours(24), statsStore.recentDays(30));
+    const html = dashboardPage(statsStore.snapshot(), statsStore.recentHours(24), statsStore.recentDays(30));
     return send(res, 200, { "Content-Type": "text/html; charset=utf-8" }, html, method);
   }
 

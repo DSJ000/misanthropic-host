@@ -1,5 +1,5 @@
 /**
- * Hosted portal, accounts, and persisted global stats.
+ * Hosted public statistics portal and persisted global stats.
  */
 
 import { test } from "node:test";
@@ -41,28 +41,9 @@ async function startVps(t, overrides = {}) {
   return { base: `http://127.0.0.1:${server.address().port}`, server, dataDir };
 }
 
-function cookieHeader(res) {
-  const cookies = typeof res.headers.getSetCookie === "function" ? res.headers.getSetCookie() : [];
-  const session = cookies.find((value) => value.startsWith("mh_session="));
-  assert.ok(session, "expected a session cookie");
-  assert.match(session, /HttpOnly/i);
-  return session.split(";")[0];
-}
-
-async function signup(base, username = "portaluser", password = "correct-horse") {
-  const res = await fetch(base + "/signup", {
-    method: "POST",
-    redirect: "manual",
-    headers: { "content-type": "application/x-www-form-urlencoded", "user-agent": "Mozilla/5.0" },
-    body: new URLSearchParams({ username, password, confirm: password }),
-  });
-  assert.equal(res.status, 303);
-  assert.equal(res.headers.get("location"), "/portal");
-  return cookieHeader(res);
-}
-
-test("person can sign up, log in, and view global stats", async (t) => {
+test("logged-out visitors can view global stats without signing up", async (t) => {
   const { base } = await startVps(t);
+  const ua = { "user-agent": "Mozilla/5.0" };
 
   const health = await fetch(base + "/healthz");
   assert.equal(health.status, 200);
@@ -73,12 +54,7 @@ test("person can sign up, log in, and view global stats", async (t) => {
   assert.equal(gate.headers.get("x-misanthropic-stage"), "pow");
   await gate.text();
 
-  const anon = await fetch(base + "/portal", { redirect: "manual", headers: { "user-agent": "Mozilla/5.0" } });
-  assert.equal(anon.status, 303);
-  assert.equal(anon.headers.get("location"), "/login");
-
-  const cookie = await signup(base);
-  const portal = await fetch(base + "/portal", { headers: { cookie, "user-agent": "Mozilla/5.0" } });
+  const portal = await fetch(base + "/portal", { redirect: "manual", headers: ua });
   assert.equal(portal.status, 200);
   const html = await portal.text();
   assert.match(html, /Global tarpit statistics/);
@@ -87,61 +63,23 @@ test("person can sign up, log in, and view global stats", async (t) => {
   assert.match(html, /Last 24 hours/);
   assert.match(html, /Last 30 days/);
   assert.match(html, /Crawler user agents/);
+  assert.doesNotMatch(html, /Sign up|Log in|Signed in as/);
 
-  const stats = await fetch(base + "/portal/stats.json", { headers: { cookie, "user-agent": "Mozilla/5.0" } });
-  assert.equal(stats.status, 200);
-  const body = await stats.json();
-  assert.ok(body.gate >= 1);
-  assert.ok(body.derived.crawlersStopped >= 1);
-  assert.ok(Array.isArray(body.hourly));
-  assert.ok(Array.isArray(body.daily));
+  for (const path of ["/portal/stats.json", "/_misanthropic/stats"]) {
+    const stats = await fetch(base + path, { headers: ua });
+    assert.equal(stats.status, 200, path);
+    const body = await stats.json();
+    assert.ok(body.gate >= 1);
+    assert.ok(body.derived.crawlersStopped >= 1);
+    assert.ok(Array.isArray(body.hourly));
+    assert.ok(Array.isArray(body.daily));
+  }
 
-  const hidden = await fetch(base + "/_misanthropic/stats", { headers: { "user-agent": "Mozilla/5.0" } });
-  assert.equal(hidden.status, 401);
-  await hidden.text();
-});
-
-test("login, logout, and rejected bad passwords", async (t) => {
-  const { base } = await startVps(t);
-  await signup(base, "loginuser", "correct-horse");
-
-  const bad = await fetch(base + "/login", {
-    method: "POST",
-    headers: { "content-type": "application/x-www-form-urlencoded", "user-agent": "Mozilla/5.0" },
-    body: new URLSearchParams({ username: "loginuser", password: "wrong-password" }),
-  });
-  assert.equal(bad.status, 400);
-  assert.match(await bad.text(), /Invalid username or password/);
-
-  const login = await fetch(base + "/login", {
-    method: "POST",
-    redirect: "manual",
-    headers: { "content-type": "application/x-www-form-urlencoded", "user-agent": "Mozilla/5.0" },
-    body: new URLSearchParams({ username: "loginuser", password: "correct-horse" }),
-  });
-  assert.equal(login.status, 303);
-  const cookie = cookieHeader(login);
-
-  const portal = await fetch(base + "/portal", { headers: { cookie, "user-agent": "Mozilla/5.0" } });
-  const html = await portal.text();
-  const csrf = /name="csrf" value="([^"]+)"/.exec(html);
-  assert.ok(csrf);
-
-  const logout = await fetch(base + "/logout", {
-    method: "POST",
-    redirect: "manual",
-    headers: {
-      cookie,
-      "content-type": "application/x-www-form-urlencoded",
-      "user-agent": "Mozilla/5.0",
-    },
-    body: new URLSearchParams({ csrf: csrf[1] }),
-  });
-  assert.equal(logout.status, 303);
-
-  const again = await fetch(base + "/portal", { redirect: "manual", headers: { cookie, "user-agent": "Mozilla/5.0" } });
-  assert.equal(again.status, 303);
-  assert.equal(again.headers.get("location"), "/login");
+  for (const path of ["/signup", "/login", "/logout"]) {
+    const res = await fetch(base + path, { redirect: "manual", headers: ua });
+    assert.equal(res.status, 303, path);
+    assert.equal(res.headers.get("location"), "/portal", path);
+  }
 });
 
 test("stats persist across a restart and keep accumulating", async (t) => {
@@ -160,9 +98,8 @@ test("stats persist across a restart and keep accumulating", async (t) => {
   assert.ok(saved.totals.gate >= 1);
 
   const second = await startVps(t, { dataDir, keepData: true });
-  const cookie = await signup(second.base, "persistuser", "correct-horse");
   const stats = await (await fetch(second.base + "/portal/stats.json", {
-    headers: { cookie, "user-agent": "Mozilla/5.0" },
+    headers: { "user-agent": "Mozilla/5.0" },
   })).json();
   assert.ok(stats.gate >= 1, "gate count survived restart");
 
@@ -170,7 +107,7 @@ test("stats persist across a restart and keep accumulating", async (t) => {
   assert.equal(again.status, 403);
   await again.text();
   const later = await (await fetch(second.base + "/portal/stats.json", {
-    headers: { cookie, "user-agent": "Mozilla/5.0" },
+    headers: { "user-agent": "Mozilla/5.0" },
   })).json();
   assert.ok(later.gate >= stats.gate + 1, "stats keep accumulating after restart");
 });
@@ -182,11 +119,11 @@ test("PROXY_SECRET still protects tarpit paths while people can open the portal"
   assert.equal(denied.status, 401);
   await denied.text();
 
-  const login = await fetch(base + "/login", { headers: { "user-agent": "Mozilla/5.0" } });
-  assert.equal(login.status, 200);
-  assert.match(await login.text(), /Log in/);
+  const portal = await fetch(base + "/portal", { headers: { "user-agent": "Mozilla/5.0" } });
+  assert.equal(portal.status, 200);
+  assert.match(await portal.text(), /Global tarpit statistics/);
 
-  const crawlerLogin = await fetch(base + "/login", {
+  const crawlerLogin = await fetch(base + "/portal", {
     headers: {
       "user-agent": "ClaudeBot/1.0",
       "x-misanthropic-proxy": "proxy-secret",
@@ -197,35 +134,3 @@ test("PROXY_SECRET still protects tarpit paths while people can open the portal"
   await crawlerLogin.text();
 });
 
-test("login brute-force protection locks after repeated failures", async (t) => {
-  const { base } = await startVps(t);
-  await signup(base, "lockuser", "correct-horse");
-
-  for (let i = 0; i < 5; i++) {
-    const res = await fetch(base + "/login", {
-      method: "POST",
-      headers: { "content-type": "application/x-www-form-urlencoded", "user-agent": "Mozilla/5.0" },
-      body: new URLSearchParams({ username: "lockuser", password: "wrong-password" }),
-    });
-    assert.equal(res.status, 400);
-    await res.text();
-  }
-
-  const locked = await fetch(base + "/login", {
-    method: "POST",
-    headers: { "content-type": "application/x-www-form-urlencoded", "user-agent": "Mozilla/5.0" },
-    body: new URLSearchParams({ username: "lockuser", password: "correct-horse" }),
-  });
-  assert.equal(locked.status, 400);
-  assert.match(await locked.text(), /Too many failed attempts/);
-});
-
-test("passwords are stored as salted scrypt hashes", async (t) => {
-  const { base, dataDir } = await startVps(t, { keepData: true });
-  t.after(() => rmSync(dataDir, { recursive: true, force: true }));
-  await signup(base, "hashuser", "correct-horse");
-  const users = JSON.parse(readFileSync(join(dataDir, "users.json"), "utf8"));
-  const stored = users.users.hashuser.passwordHash;
-  assert.match(stored, /^scrypt\$32768\$8\$1\$/);
-  assert.equal(stored.includes("correct-horse"), false);
-});
